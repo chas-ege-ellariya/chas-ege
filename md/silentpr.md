@@ -5,7 +5,7 @@
 Это, прямо скажем, экзотика.
 Применяется из-за крайне кривого разграничения прав.
 У нас не открывают пуллреквест в открытый пуллреквест.
-Вместо этого, если `bob` открыл в апстрим пуллреквест из ветки `foo`,
+Вместо этого, если `bob` открыл в апстрим пуллреквест из ветки `foo` своего форка,
 а `charlie` хочет прислать туда правки,
 то `charlie` создаёт у себя в форке ветку `silentpr/bob/foo`.
 А дальше скрипты разберутся, переносить или не переносить и когда.
@@ -13,7 +13,15 @@
 
 Имя пользователя переводится в нижний регистр, `Bob` становится `bob`.
 
-Как узнать имя ветки PR: `git ls-remote https://github.com/<автор>/chas-ege` и найти строку с хешем головы PR.
+`bob` в имени — **владелец репозитория, где лежит ветка PR**, а не тот, кто открыл PR.
+Обычно это одно и то же. Но PR бывает открыт из ветки самого основного репозитория:
+тогда в имени — `nickkolok`, кто бы PR ни открыл. Так, #3771 открыл Zer00Player из ветки
+`lib-grid-axis-labels` репозитория `nickkolok/chas-ege` (в шапке PR —
+«wants to merge … from nickkolok:lib-grid-axis-labels»), и `silentpr` к нему —
+`silentpr/nickkolok/lib-grid-axis-labels`, а не `silentpr/zer00player/lib-grid-axis-labels`:
+у zer00player ветки `lib-grid-axis-labels` нет, и такой `silentpr` не указывает ни на какую ветку PR.
+
+Как узнать имя ветки PR: `git ls-remote https://github.com/<владелец>/chas-ege` и найти строку с хешем головы PR.
 
 При создании `silentpr`:
 
@@ -49,13 +57,13 @@ Pull-Request-URL: https://...
 git fetch upstream '+refs/pull/*/head:refs/remotes/upstream/pr/*'
 ```
 
-**Автор и ветка пуллреквеста.** Если автор неизвестен, можно перебрать форки
-и найти ветку с хешем головы PR:
+**Владелец и ветка пуллреквеста.** Если они неизвестны, можно перебрать форки
+и основной репозиторий и найти ветку с хешем головы PR:
 
 ```bash
 N=3720
 h=$(git rev-parse upstream/pr/$N)
-for u in chas-ege-selena chas-ege-ulyana chas-ege-ellariya kira-dry-everywhere chas-ege-vega sugarhedgehog kalendar2 zer00player; do
+for u in nickkolok chas-ege-selena chas-ege-ulyana chas-ege-ellariya kira-dry-everywhere chas-ege-vega sugarhedgehog kalendar2 zer00player; do
 	git ls-remote https://github.com/$u/chas-ege | grep "^$h" | grep refs/heads/ | sed "s|^|$u |"
 done
 # chas-ege-ulyana 24ba28dfa…	refs/heads/lib-selectverbgender-irregular
@@ -63,8 +71,11 @@ done
 ```
 
 Ветка PR — та, что не `silentpr/…`; вторая строка — уже принятый `silentpr`
-на ту же голову. Список форков неполный: если ничего не нашлось,
-автор и ветка — в шапке страницы PR («wants to merge … from автор:ветка»).
+на ту же голову. Ник в первом столбце и есть `<владелец>` в имени `silentpr`,
+в том числе `nickkolok`, если ветка нашлась в основном репозитории.
+У основного репозитория `ls-remote` покажет ещё `refs/pull/N/head` с тем же хешем —
+это не ветка, её отсекает `grep refs/heads/`. Список форков неполный: если ничего не нашлось,
+владелец и ветка — в шапке страницы PR («wants to merge … from владелец:ветка»).
 Ветка может содержать `/`, тогда и в имени `silentpr` она остаётся как есть:
 `silentpr/chas-ege-ellariya/claude/genpifag-cache`.
 
