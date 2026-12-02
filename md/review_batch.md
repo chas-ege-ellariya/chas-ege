@@ -349,6 +349,31 @@ git worktree remove --force ../combo
 - Около 100 с на сборку и минута на `npm test` (01.12.2026), как у любой сборки.
 - В протокол — порядок мержа: зависимый PR — после того, от которого зависит.
 
+### PR в `dev/` с конфликтом: раннер со слияния на сборке `devel`
+
+У PR с конфликтом `dev/review-batch.js` собирает голову как есть, без слияния с `devel`: библиотека
+в такой сборке старая (у #3831 — 1462 теста против 2175 в `devel`), и сравнивать на ней с `devel`
+нельзя. Если PR меняет только `dev/` (раннер, скрипты), бандл у слияния тот же, что у `devel`, и
+пересобирать не нужно: слияние разрешают в отдельной копии, а файл из `dev/` кладут в копию сборки `devel`:
+
+```bash
+N=3831
+git worktree add --detach ../combo upstream/devel && ln -s "$PWD/node_modules" ../combo/
+(cd ../combo && git merge --no-edit upstream/pr/$N)   # конфликт — разрешить, git add, git commit
+cp -r build ../combo/build                             # сборка devel из корня рабочей копии на devel
+cp ../combo/dev/run-node-template.js ../combo/build/dev/
+node ../combo/build/dev/run-node-template.js --filepath zdn/matege2024p/9/324467.js \
+	--iterations 10 --seed 1 --json --quiet > /tmp/324467.json; echo "код $?"
+# код 0
+git worktree remove --force ../combo
+```
+
+- Сборку копируют внутрь `../combo`, рядом со ссылкой на `node_modules`: раннер ищет пакеты (`jsdom`,
+  `canvas`) вверх от своего файла, и копия сборки в `/tmp` без такой ссылки падает с
+  `Cannot find module 'jsdom'`.
+- Годится, только когда PR не трогает `lib/`, `src/` и `Gruntfile.js`; иначе — полная сборка
+  в `../combo` (`./node_modules/.bin/grunt`), как в «Сводной сборке» выше.
+
 ## 5. Протокол
 
 - В начале — на каком коммите `devel` проверено, и таблица: PR, состояние, вердикт
