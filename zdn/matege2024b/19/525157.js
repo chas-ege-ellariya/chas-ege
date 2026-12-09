@@ -12,6 +12,8 @@
 			{a: 1, b: 5, d: 45},
 			{a: 1, b: 6, d: 24},
 			{a: 2, b: 0, d: 30},
+			{a: 1, b: 5, d: 55},
+			{a: 1, b: 2, d: 72},
 		];
 
 		let preference = ['sixDigit', 'sevenDigit'];
