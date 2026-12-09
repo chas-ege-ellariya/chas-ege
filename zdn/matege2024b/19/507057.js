@@ -99,4 +99,5 @@
 })();
 //https://mathb-ege.sdamgia.ru/test?likes=507057
 //zer00player
-// ФИПИ 0D9C49 95E775
+// ФИПИ, среднее арифметическое (preference average): 666C65 4472EB 691B9F 3A31F8 FB14E3 5BBB63 10C778 29D70E 9EECA0
+// ФИПИ, сумма (preference sum): 0D9C49 95E775
