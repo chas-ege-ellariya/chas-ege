@@ -12,9 +12,9 @@ module.exports = function (QUnit) {
     });
 
     QUnit.test('cardinalNumber: формы берутся из словаря числительных', function (assert) {
-        assert.equal(cardinalNumber(7, 'r'), lx['семь'].re, 'семи - родительный падеж');
-        assert.equal(cardinalNumber(9, 't'), lx['девять'].te, 'девятью - творительный падеж');
-        assert.equal(cardinalNumber(10), lx['десять'].ie, 'по умолчанию именительный');
+        assert.equal(cardinalNumber(7, 'r'), lx['семь'].r, 'семи - родительный падеж');
+        assert.equal(cardinalNumber(9, 't'), lx['девять'].t, 'девятью - творительный падеж');
+        assert.equal(cardinalNumber(10), lx['десять'].i, 'по умолчанию именительный');
     });
 
     QUnit.test('cardinalNumber: все падежи', function (assert) {
