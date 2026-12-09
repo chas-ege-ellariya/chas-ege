@@ -8,7 +8,6 @@
 		let numberOfTeams = numberOfGroups * numberOfTeamsInGroup;
 		genAssertZ1000(numberOfTeamsInGroup / numberOfTeams);
 
-		let number = ['', 'одну', 'две', 'три', 'четыре', 'пять', 'шесть', 'семь', 'восемь', 'девять', 'десять'];
 		let groupOrPair = (numberOfTeamsInGroup > 2) ? 'группа' : 'пара';
 
 		let card = Array.from({ length: numberOfGroups }).reduce((acc, _, i) => [...acc, ...Array(numberOfTeamsInGroup).fill(i + 1)], []).join('$, $');
@@ -19,7 +18,7 @@
 		NAtask.setTask({
 			text: `В чемпионате мира участвуют ${chislitlx(numberOfTeams, 'команда', '$')}, среди которых есть команда ${country.re}.
 			С помощью жеребьёвки их нужно разделить на
-			${number[numberOfGroups]} ${chislitlx(numberOfGroups, groupOrPair).split(' ')[1]}${`, по ${number[numberOfTeamsInGroup]} ${chislitlx(numberOfTeamsInGroup, 'команда').split(' ')[1]} в каждой`.printIf(numberOfTeamsInGroup > 2)}.
+			${cardinalNumber(numberOfGroups, 'v', 1)} ${chislitlx(numberOfGroups, groupOrPair).split(' ')[1]}${`, по ${cardinalNumber(numberOfTeamsInGroup, 'v', 1)} ${chislitlx(numberOfTeamsInGroup, 'команда').split(' ')[1]} в каждой`.printIf(numberOfTeamsInGroup > 2)}.
 			В ящике вперемешку лежат карточки с номерами групп: $${card}$.
 			Капитаны команд тянут по одной карточке.
 			Какова вероятность того, что команда ${country.re} окажется в${`о`.printIf(selectedGroup == 'второй')} ${selectedGroup} группе?`,

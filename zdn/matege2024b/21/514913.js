@@ -9,14 +9,12 @@
         let otherCountriesFirst = firstCountries - 1;
         let otherCountriesSecond = secondCountries - 1;
 
-        let numberWords = ['три', 'четыре', 'пять', 'шесть', 'семь', 'восемь', 'девять'];
-        let previousNumberWords = ['две', 'три', 'четыре', 'пять', 'шесть', 'семь', 'восемь'];
+        // Числительные — словами; «страна» женского рода: «с двумя другими странами»
+        let firstCountriesWord = cardinalNumber(firstCountries, 'i', 1);
+        let secondCountriesWord = cardinalNumber(secondCountries, 'r', 1);
 
-        let firstCountriesWord = lx[numberWords[firstCountries - 3]].i;
-        let secondCountriesWord = lx[numberWords[secondCountries - 3]].r;
-
-        let firstOtherCountriesWord = lx[previousNumberWords[firstCountries - 3]].t;
-        let secondOtherCountriesWord = lx[previousNumberWords[secondCountries - 3]].t;
+        let firstOtherCountriesWord = cardinalNumber(otherCountriesFirst, 't', 1);
+        let secondOtherCountriesWord = cardinalNumber(otherCountriesSecond, 't', 1);
 
         let contract = ['о дружбе', 'во избежание двойного налогообложения', 'о безвизовом режиме', 'об экологической среде', 'по гуманитарным вопросам',
             'по вопросам безопасности'].iz();
