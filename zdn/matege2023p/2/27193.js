@@ -35,17 +35,20 @@
 		// (в сантиметрах)» (77C1DF, 3AEB5C, 6DF52F), «Числа … длины рёбер в сантиметрах»
 		// (FA53EE, 6E952C, 2422CC) и «Цифры … длины рёбер в сантиметрах» (4FA3F3, 620DBA, D9E5CF,
 		// 491685). Про объём у ФИПИ своя группа и свой прототип (27210), здесь объём — только
-		// как в Открытом банке. Метки preference — идентификаторы, вопрос и формулировка — по метке
+		// как в Открытом банке. Метки preference — идентификаторы. Признаки варианта — по метке:
+		// isVolume — вопрос про объём (иначе про площадь поверхности), isDetail — «Деталь имеет форму…»
+		// (иначе «Найдите … многогранника»), digits — «Цифры на рисунке…», cmInBrackets — «(в сантиметрах)»
 		let variants = {
-			surfaceAreaPolyhedron: ['площадь поверхности', 'многогранник'],
-			volumePolyhedron: ['объём', 'многогранник'],
-			surfaceAreaDetailCmInBrackets: ['площадь поверхности', 'деталь, в скобках'],
-			surfaceAreaDetail: ['площадь поверхности', 'деталь'],
-			surfaceAreaDetailDigits: ['площадь поверхности', 'деталь, цифры'],
+			surfaceAreaPolyhedron: {isVolume: false, isDetail: false},
+			volumePolyhedron: {isVolume: true, isDetail: false},
+			surfaceAreaDetailCmInBrackets: {isVolume: false, isDetail: true, cmInBrackets: true},
+			surfaceAreaDetail: {isVolume: false, isDetail: true},
+			surfaceAreaDetailDigits: {isVolume: false, isDetail: true, digits: true},
 		};
 		let preferenceVariant = Object.keys(variants);
-		let [question, wording] = variants[preferenceVariant[getSelectedPreferenceFromList(key, preferenceVariant)]];
-		let isVolume = question === 'объём';
+		let variant = variants[preferenceVariant[getSelectedPreferenceFromList(key, preferenceVariant)]];
+		let isVolume = variant.isVolume;
+		let question = isVolume ? 'объём' : 'площадь поверхности';
 
 		let preferenceShape = ['topBox', 'sideBox', 'frontNotch', 'frontSlot'];
 		let shape = preferenceShape[getSelectedPreferenceFromList(key, preferenceShape)];
@@ -207,12 +210,13 @@
 				labels: labels,
 			});
 		};
-		let text = wording === 'многогранник' ?
-			'Найдите ' + question + ' многогранника, изображённого на рисунке (все двугранные углы прямые).' :
+		let text = variant.isDetail ?
 			'Деталь имеет форму изображённого на рисунке многогранника (все двугранные углы прямые). ' +
-			(wording === 'деталь, цифры' ? 'Цифры' : 'Числа') + ' на рисунке обозначают длины рёбер ' +
-			(wording === 'деталь, в скобках' ? '(в сантиметрах)' : 'в сантиметрах') + '. ' +
-			'Найдите ' + question + ' этой детали. Ответ дайте в квадратных сантиметрах.';
+			(variant.digits ? 'Цифры' : 'Числа') + ' на рисунке обозначают длины рёбер ' +
+			(variant.cmInBrackets ? '(в сантиметрах)' : 'в сантиметрах') + '. ' +
+			'Найдите ' + question + ' этой детали. ' +
+			'Ответ дайте в ' + (isVolume ? 'кубических' : 'квадратных') + ' сантиметрах.' :
+			'Найдите ' + question + ' многогранника, изображённого на рисунке (все двугранные углы прямые).';
 
 		NAtask.setTask({
 			text: text,
