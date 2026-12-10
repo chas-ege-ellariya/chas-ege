@@ -323,20 +323,17 @@ async function main() {
 
 	// Ветки PR и silentpr в форках
 	if (o.silentpr) {
-		const forks = [...new Set(L.KNOWN_FORKS.concat(o.forks, o.prs.map((n) => pr[n].author).filter(Boolean))
-			.map((f) => f.toLowerCase()))];
+		const forks = L.forksToSearch(o.forks, o.prs.map((n) => pr[n].author));
 		say('ветки форков (' + forks.length + ') …');
-		const branches = new Map(await L.pool(forks, 8, async (f) => [f, await L.forkBranches(f)]));
+		const branches = await L.forksBranches(forks);
+		const bases = [U + '/devel', U + '/' + L.DOC_BRANCH];
 		for (const n of live) {
 			const p = pr[n];
 			if (!p.branch || !p.author) {
-				for (const [f, map] of branches) {
-					for (const [b, sha] of map) {
-						if (sha === p.head && !b.startsWith('silentpr/') && (!p.author || p.author.toLowerCase() === f)) {
-							p.author = p.author || f;
-							p.branch = p.branch || b;
-						}
-					}
+				const found = L.findPrBranch(p.head, branches, p.author);
+				if (found) {
+					p.author = p.author || found.author;
+					p.branch = p.branch || found.branch;
 				}
 			}
 			p.silentpr = [];
@@ -344,19 +341,14 @@ async function main() {
 				p.silentprNote = 'ветка PR не найдена';
 				continue;
 			}
-			const name = 'silentpr/' + p.author.toLowerCase() + '/' + p.branch;
-			for (const [f, map] of branches) {
-				if (!map.has(name)) continue;
-				const local = 'refs/remotes/review-silentpr/' + f + '/' + p.author.toLowerCase() + '/' + p.branch;
+			const name = L.silentprName(p.author, p.branch);
+			for (const f of L.forksWithBranch(branches, name)) {
+				const local = L.silentprRef(f, p.author, p.branch);
 				L.git(['fetch', '--quiet', '--no-tags', 'https://github.com/' + f + '/chas-ege', '+refs/heads/' + name + ':' + local], root);
-				// Непринятые — те, которых нет в PR и под другим хешем: коммит, перенесённый
-				// в PR через cherry-pick (тот же патч), принят. Коммиты базы (devel и ветки
-				// документации) не считаются: silentpr со слитым в него devel иначе давал
-				// «не принято 574» при одном своём коммите. Слияния — отдельно: правки в них нет
-				const count = (kind) => Number(L.git(['rev-list', '--count', '--cherry-pick', '--right-only', kind,
-					p.head + '...' + local, '--not', U + '/devel', U + '/' + L.DOC_BRANCH], root));
-				const pending = count('--no-merges');
-				const merges = count('--merges');
+				// Непринятые — без коммитов баз и тех, что перенесены в PR через cherry-pick
+				// (L.pendingCommits); слияния — отдельно: правки в них нет
+				const pending = L.pendingCommits(root, p.head, local, bases).length;
+				const merges = L.pendingCommits(root, p.head, local, bases, { merges: true }).length;
 				// Непринятые коммиты могли устареть: сольётся ли silentpr с нынешней головой PR
 				const m = pending ? L.tryMerge(root, p.head, local) : null;
 				p.silentpr.push({ fork: f, branch: name, pending, merges, clean: !m || !m.conflict, failed: m && m.failed });
