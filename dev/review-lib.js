@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * Общие функции скриптов ревью (dev/review-batch.js, dev/consumers-diff.js):
- * git, поиск upstream, сведения о PR, сборка коммита с кешем по дереву.
+ * Общие функции скриптов ревью (dev/review-batch.js, dev/consumers-diff.js, dev/silentpr.js):
+ * git, поиск upstream, сведения о PR, ветки PR и silentpr в форках, сборка коммита с кешем по дереву.
  * Сам по себе не запускается.
  *
  * Сборка кешируется по хешу дерева (git tree), а не по коммиту: одно и то же
@@ -225,6 +225,78 @@ async function forkBranches(fork) {
 		if (m) map.set(m[2], m[1]);
 	}
 	return map;
+}
+
+/**
+ * Форки, где искать ветку PR и silentpr к нему: KNOWN_FORKS и добавленные (авторы PR, ключ --forks) —
+ * в нижнем регистре, без повторов и пустых.
+ * @param {...string[]} extra - списки форков
+ * @returns {string[]}
+ */
+function forksToSearch(...extra) {
+	return [...new Set(KNOWN_FORKS.concat(...extra).filter(Boolean).map((f) => f.toLowerCase()))];
+}
+
+/**
+ * Ветки форков, по 8 запросов сразу.
+ * @param {string[]} forks
+ * @returns {Promise<Map<string, Map<string, string>>>} форк → (ветка → хеш)
+ */
+async function forksBranches(forks) {
+	return new Map(await pool(forks, 8, async (f) => [f, await forkBranches(f)]));
+}
+
+/**
+ * Ветка PR по хешу головы: первая ветка не silentpr/… с этим хешем; если автор известен —
+ * только в его форке (регистр ника не важен).
+ * @param {string} head - хеш головы PR
+ * @param {Map<string, Map<string, string>>} branchesByFork - форк → (ветка → хеш)
+ * @param {string} [author] - автор PR, если известен
+ * @returns {{author: string, branch: string}|null}
+ */
+function findPrBranch(head, branchesByFork, author) {
+	for (const [fork, branches] of branchesByFork) {
+		if (author && fork.toLowerCase() !== author.toLowerCase()) continue;
+		for (const [branch, sha] of branches) {
+			if (sha === head && !branch.startsWith('silentpr/')) return { author: author || fork, branch };
+		}
+	}
+	return null;
+}
+
+/** Имя ветки silentpr (md/silentpr.md): автор — в нижнем регистре, ветка — как есть (с «/» тоже) */
+function silentprName(author, branch) {
+	return 'silentpr/' + author.toLowerCase() + '/' + branch;
+}
+
+/** Локальная ссылка, куда скачивается silentpr форка fork к PR автор:ветка */
+function silentprRef(fork, author, branch) {
+	return 'refs/remotes/review-silentpr/' + fork.toLowerCase() + '/' + author.toLowerCase() + '/' + branch;
+}
+
+/**
+ * Форки, где есть ветка name, кроме своего (ник own; регистр не важен; без own — все).
+ * @param {Map<string, Map<string, string>>} branchesByFork - форк → (ветка → хеш)
+ * @returns {string[]}
+ */
+function forksWithBranch(branchesByFork, name, own) {
+	return [...branchesByFork].filter(([fork, branches]) => branches.has(name) &&
+		fork.toLowerCase() !== String(own || '').toLowerCase()).map(([fork]) => fork);
+}
+
+/**
+ * Непринятые коммиты silentpr ref к PR с головой head: коммита нет в PR и под другим хешем
+ * (перенесённый в PR через cherry-pick — тот же патч — принят); коммиты баз (devel, ветка
+ * документации) не считаются: silentpr со слитым в него devel иначе давал «не принято 574»
+ * при одном своём коммите.
+ * @param {string[]} bases - ссылки баз
+ * @param {{merges?: boolean}} [o] - merges: только слияния (правки в них нет, считаются отдельно);
+ *   по умолчанию — только не слияния
+ * @returns {string[]} «хеш заголовок», от старых к новым
+ */
+function pendingCommits(root, head, ref, bases, o = {}) {
+	return git(['log', '--reverse', '--format=%h %s', '--cherry-pick', '--right-only', o.merges ? '--merges' : '--no-merges',
+		head + '...' + ref, '--not'].concat(bases), root).split('\n').filter(Boolean);
 }
 
 /**
@@ -581,5 +653,6 @@ module.exports = {
 	git, gitOk, run, pool, repoRoot, upstreamRemote, fetchAll, prRef, githubInfo, searchPullBodies, forkBranches, prBase,
 	mergeCommit, tryMerge, cacheDir, nodeModules, buildCommit, readMeta, loadState, saveState, searchOpenPulls, cacheUsage, pruneCache,
 	recordConsumersRun, consumersRuns,
+	forksToSearch, forksBranches, findPrBranch, silentprName, silentprRef, forksWithBranch, pendingCommits,
 };
 module.exports.enclosingMethod = enclosingMethod;

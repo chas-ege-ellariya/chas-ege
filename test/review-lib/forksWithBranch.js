@@ -1,10 +1,10 @@
 'use strict';
-// Тест: forksWithBranch (dev/silentpr.js) — в каких форках, кроме своего, есть ветка silentpr к этому PR.
+// Тест: forksWithBranch (dev/review-lib.js) — в каких форках, кроме своего, есть ветка silentpr к этому PR.
 
-const { forksWithBranch } = require('../../dev/silentpr.js');
+const { forksWithBranch } = require('../../dev/review-lib.js');
 
 module.exports = function (QUnit) {
-	QUnit.module('silentpr: forksWithBranch (dev/silentpr.js)');
+	QUnit.module('review-lib: forksWithBranch (dev/review-lib.js)');
 
 	const name = 'silentpr/sugarhedgehog/newTask_27193';
 	const branches = new Map([

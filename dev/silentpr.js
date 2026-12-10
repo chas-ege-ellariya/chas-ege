@@ -67,29 +67,6 @@ function prUrl(n) {
 	return 'https://github.com/' + L.UPSTREAM_REPO + '/pull/' + n;
 }
 
-/** Имя ветки silentpr: автор — в нижнем регистре, ветка — как есть (с «/» тоже) */
-function silentprName(author, branch) {
-	return 'silentpr/' + author.toLowerCase() + '/' + branch;
-}
-
-/**
- * Ветка PR по хешу головы: первая ветка не silentpr/… с этим хешем; если автор известен —
- * только в его форке (регистр ника не важен).
- * @param {string} head - хеш головы PR
- * @param {Map<string, Map<string, string>>} branchesByFork - форк → (ветка → хеш)
- * @param {string} [author] - автор PR, если известен
- * @returns {{author: string, branch: string}|null}
- */
-function findPrBranch(head, branchesByFork, author) {
-	for (const [fork, branches] of branchesByFork) {
-		if (author && fork.toLowerCase() !== author.toLowerCase()) continue;
-		for (const [branch, sha] of branches) {
-			if (sha === head && !branch.startsWith('silentpr/')) return { author: author || fork, branch };
-		}
-	}
-	return null;
-}
-
 /**
  * Текст хука commit-msg: ставит Pull-Request-URL этого PR первым трейлером, если его нет;
  * трейлер другого PR — отказ (сообщение скопировали из другого silentpr).
@@ -198,18 +175,6 @@ function isCopyOf(dir, n) {
 }
 
 /**
- * Непринятые коммиты silentpr ref к PR с головой head — как колонка silentpr в dev/review-batch.js:
- * коммита нет в PR и под другим хешем (перенесённый в PR через cherry-pick — принят), коммиты баз
- * (devel, ветка документации) и слияния не считаются.
- * @param {string[]} bases - ссылки баз
- * @returns {string[]} «хеш заголовок», от старых к новым
- */
-function pendingCommits(root, head, ref, bases) {
-	return L.git(['log', '--reverse', '--format=%h %s', '--cherry-pick', '--right-only', '--no-merges',
-		head + '...' + ref, '--not'].concat(bases), root).split('\n').filter(Boolean);
-}
-
-/**
  * Построен ли silentpr ref на нынешней голове PR head. Если головы в нём нет (PR ушёл вперёд:
  * автор принял часть правок, слил devel), новые коммиты лягут на старую основу,
  * а непринятые могут уже не слиться с PR.
@@ -221,16 +186,6 @@ function staleBase(root, head, ref) {
 	if (L.gitOk(['merge-base', '--is-ancestor', head, ref], root)) return null;
 	const behind = Number(L.git(['rev-list', '--count', ref + '..' + head], root));
 	return { behind, conflict: L.tryMerge(root, head, ref).conflict || [] };
-}
-
-/**
- * Форки, где есть ветка name, кроме своего (ник own; регистр не важен), — чужие silentpr к этому PR.
- * @param {Map<string, Map<string, string>>} branchesByFork - форк → (ветка → хеш)
- * @returns {string[]}
- */
-function forksWithBranch(branchesByFork, name, own) {
-	return [...branchesByFork].filter(([fork, branches]) => branches.has(name) &&
-		fork.toLowerCase() !== String(own || '').toLowerCase()).map(([fork]) => fork);
 }
 
 /**
@@ -361,17 +316,16 @@ async function main() {
 		if (info && info.branch) branch = branch || info.branch;
 	}
 	// Ветки форков: по ним ищется ветка PR (если не нашлась поиском) и чужие silentpr к нему
-	const forks = [...new Set(L.KNOWN_FORKS.concat(o.forks, author ? [author] : []).map((f) => f.toLowerCase()))];
-	const branches = new Map(await L.pool(forks, 8, async (f) => [f, await L.forkBranches(f)]));
+	const branches = await L.forksBranches(L.forksToSearch(o.forks, [author]));
 	if (!branch) {
-		const found = findPrBranch(head, branches, author);
+		const found = L.findPrBranch(head, branches, author);
 		if (found) ({ author, branch } = found);
 	}
 	if (!author || !branch) {
 		throw new Error('Не нашлись автор и ветка PR ' + o.n + ' (голова ' + head.slice(0, 9) + ').\n' +
 			'Они — в шапке страницы PR («wants to merge … from автор:ветка»); дальше — с ключами --author и --branch.');
 	}
-	const name = silentprName(author, branch);
+	const name = L.silentprName(author, branch);
 	const me = ownRemote(root, o.remote);
 	if (isOwnPr(author, me.nick)) {
 		throw new Error('PR ' + o.n + ' — свой (автор ' + author + ', remote ' + me.name + '): silentpr не нужен, ' +
@@ -386,7 +340,7 @@ async function main() {
 	if (L.gitOk(['ls-remote', '--exit-code', '--heads', me.name, name], root)) {
 		const ref = 'refs/remotes/' + me.name + '/' + name;
 		L.git(['fetch', '--quiet', '--no-tags', me.name, '+refs/heads/' + name + ':' + ref], root);
-		const pending = pendingCommits(root, head, ref, bases).length;
+		const pending = L.pendingCommits(root, head, ref, bases).length;
 		if (pending > 0) {
 			start = ref;
 			startNote = 'с ' + me.name + '/' + name + ': в нём не принято коммитов — ' + pending + ', новые лягут поверх';
@@ -407,13 +361,13 @@ async function main() {
 	// Чужие silentpr к этому PR: что прислали другие и ещё не принято — чтобы не делать ту же правку
 	// второй раз и не разойтись с ней (ссылки — те же, что у dev/review-batch.js)
 	const others = [];
-	for (const fork of forksWithBranch(branches, name, me.nick)) {
-		const ref = 'refs/remotes/review-silentpr/' + fork.toLowerCase() + '/' + author.toLowerCase() + '/' + branch;
+	for (const fork of L.forksWithBranch(branches, name, me.nick)) {
+		const ref = L.silentprRef(fork, author, branch);
 		if (!L.gitOk(['fetch', '--quiet', '--no-tags', 'https://github.com/' + fork + '/chas-ege', '+refs/heads/' + name + ':' + ref], root)) {
 			console.log('silentpr ' + fork + ': не скачался, пропущен');
 			continue;
 		}
-		const pending = pendingCommits(root, head, ref, bases);
+		const pending = L.pendingCommits(root, head, ref, bases);
 		others.push({ fork, ref, pending, stale: pending.length ? staleBase(root, head, ref) : null });
 	}
 
@@ -440,6 +394,5 @@ if (require.main === module) {
 	});
 }
 
-module.exports = { prUrl, silentprName, findPrBranch, hookScript, cherryPickHookScript, installHook, pendingCommits, staleBase, mergeNote,
-	forksWithBranch, othersReport,
+module.exports = { prUrl, hookScript, cherryPickHookScript, installHook, staleBase, mergeNote, othersReport,
 	checkTrailers, createCopy, isCopyOf, isOwnPr };

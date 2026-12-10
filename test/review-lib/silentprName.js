@@ -1,10 +1,10 @@
 'use strict';
-// Тест: silentprName (dev/silentpr.js) — имя ветки silentpr по автору и ветке PR (md/silentpr.md).
+// Тест: silentprName (dev/review-lib.js) — имя ветки silentpr по автору и ветке PR (md/silentpr.md).
 
-const { silentprName } = require('../../dev/silentpr.js');
+const { silentprName } = require('../../dev/review-lib.js');
 
 module.exports = function (QUnit) {
-	QUnit.module('silentpr: silentprName (dev/silentpr.js)');
+	QUnit.module('review-lib: silentprName (dev/review-lib.js)');
 
 	QUnit.test('Имя silentpr: автор в нижнем регистре, ветка как есть (и с «/»)', function (assert) {
 		assert.strictEqual(silentprName('SugarHedgehog', 'newTask_27068'), 'silentpr/sugarhedgehog/newTask_27068');

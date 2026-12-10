@@ -1,11 +1,11 @@
 'use strict';
-// Тест: findPrBranch (dev/silentpr.js) — ветка PR по хешу головы среди веток форков.
-// Бандл не нужен: silentpr.js подключается как модуль, main() при этом не запускается.
+// Тест: findPrBranch (dev/review-lib.js) — ветка PR по хешу головы среди веток форков.
+// Бандл не нужен: review-lib.js — обычный модуль Node.
 
-const { findPrBranch } = require('../../dev/silentpr.js');
+const { findPrBranch } = require('../../dev/review-lib.js');
 
 module.exports = function (QUnit) {
-	QUnit.module('silentpr: findPrBranch (dev/silentpr.js)');
+	QUnit.module('review-lib: findPrBranch (dev/review-lib.js)');
 
 	const head = 'a'.repeat(40);
 	const forks = new Map([

@@ -1,16 +1,17 @@
 'use strict';
-// Тест: pendingCommits (dev/silentpr.js) — непринятые коммиты silentpr: перенесённый в PR через
-// cherry-pick (другой хеш, тот же патч) — принят; коммиты базы и слияние с ней — не в счёт.
+// Тест: pendingCommits (dev/review-lib.js) — непринятые коммиты silentpr (dev/silentpr.js, колонка
+// silentpr в dev/review-batch.js): перенесённый в PR через cherry-pick (другой хеш, тот же патч) —
+// принят; коммиты базы и слияние с ней — не в счёт, слияния — отдельно (merges).
 // Настоящие коммиты во временном репозитории.
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { pendingCommits } = require('../../dev/silentpr.js');
+const { pendingCommits } = require('../../dev/review-lib.js');
 
 module.exports = function (QUnit) {
-	QUnit.module('silentpr: pendingCommits (dev/silentpr.js)', function (hooks) {
+	QUnit.module('review-lib: pendingCommits (dev/review-lib.js)', function (hooks) {
 		let dir;
 		const git = (...args) => spawnSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args],
 			{ cwd: dir, encoding: 'utf8' }).stdout.trim();
@@ -52,6 +53,11 @@ module.exports = function (QUnit) {
 		QUnit.test('Без базы в --not коммит devel считается непринятым — поэтому базы передаются', function (assert) {
 			// Порядок не проверяется: коммиты сделаны в одну секунду, а они в разных ветках
 			assert.deepEqual(pendingCommits(dir, 'pr', 'sp', []).map((l) => l.replace(/^\S+ /, '')).sort(), ['новое в devel', 'правка B']);
+		});
+
+		QUnit.test('merges: только слияния — слияние с devel, где правки нет', function (assert) {
+			assert.deepEqual(pendingCommits(dir, 'pr', 'sp', ['devel'], { merges: true }).map((l) => l.replace(/^\S+ /, '')),
+				["Merge branch 'devel' into sp"]);
 		});
 
 		QUnit.test('silentpr принят целиком — пусто', function (assert) {
