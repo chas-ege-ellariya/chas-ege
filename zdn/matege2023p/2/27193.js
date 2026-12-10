@@ -54,8 +54,9 @@
 		let shape = preferenceShape[getSelectedPreferenceFromList(key, preferenceShape)];
 
 		// Оси — как у RectilinearSolid: x вправо, y вглубь рисунка, z вверх.
-		// У подписи несколько мест: ребро и сторона от него (direction; без неё — снаружи от центра
-		// рисунка). Первое место — как у ФИПИ, остальные — если там подпись мешает (см. ниже)
+		// У подписи несколько мест (places у drawRectilinearSolid): ребро и сторона от него
+		// (direction; без неё — снаружи от центра рисунка). Первое место — как у ФИПИ,
+		// остальные — если там подпись мешает (см. ниже)
 		let at = (from, to, directions) => (directions || [undefined]).map((direction) => ({ from, to, direction }));
 		let left = [-1, 0];
 		let right = [1, 0];
@@ -159,50 +160,12 @@
 		}
 		let detail = new RectilinearSolid(boxes);
 
-		// Каждой подписи — первое место, где она не лежит на ребре (в том числе штриховом:
-		// центр подписи не ближе 8 пикселей к ребру: цифра шрифта 20px — примерно 11 × 14) и не слипается
-		// с уже поставленными (центры не ближе 24 пикселей).
-		// Нет такого места — размеры другие. Положение подписи — как у drawRectilinearSolid:
-		// рисунок вписан в 300 × 300 с отступом 30, не крупнее 40 пикселей на единицу; подпись —
-		// в 14 пикселях от середины ребра, в сторону direction или наружу от центра рисунка
-		let projection = rectilinearSolidProjection();
-		let corners = [];
-		boxes.forEach(function(b) {
-			[0, 3].forEach(function(i) {
-				[1, 4].forEach(function(j) {
-					[2, 5].forEach(function(k) {
-						corners.push(projection.project([b[i], b[j], b[k]]));
-					});
-				});
-			});
-		});
-		let xs = corners.map((c) => c[0]);
-		let ys = corners.map((c) => c[1]);
-		let scale = Math.min(240 / (xs.maxE() - xs.minE()), 240 / (ys.maxE() - ys.minE()), 40);
-		let toCanvas = function(p) {
-			let q = projection.project(p);
-			return { x: scale * q[0], y: scale * q[1] };
-		};
-		let center = { x: scale * (xs.minE() + xs.maxE()) / 2, y: scale * (ys.minE() + ys.maxE()) / 2 };
-		let detailEdges = detail.edges().map((edge) => [toCanvas(edge[0]), toCanvas(edge[1])]);
-		let placed = [];
-		labels = labels.map(function(label) {
-			let place = label.places.find(function(place) {
-				let a = toCanvas(place.from);
-				let b = toCanvas(place.to);
-				let middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-				let p = place.direction ?
-					labelPositionAwayFrom(middle, { x: middle.x - place.direction[0], y: middle.y - place.direction[1] }, 14) :
-					labelPositionOutsideSegment(middle, a, b, center, 14);
-				if (detailEdges.some((edge) => distanceFromPointToSegment(p, edge[0], edge[1]) < 8) ||
-					placed.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < 24)) {
-					return false;
-				}
-				placed.push(p);
-				return true;
-			});
-			genAssert(place, 'подписи ' + label.text + ' некуда встать');
-			return { from: place.from, to: place.to, direction: place.direction, text: label.text };
+		// Каждой подписи — первое из её мест, где она не задевает рёбра (в том числе штриховые)
+		// и подписи, поставленные раньше: так ставит подписи drawRectilinearSolid
+		// (см. rectilinearSolidLabelPositions). Нет такого места — размеры другие
+		let size = 300;
+		rectilinearSolidLabelPositions(detail, { width: size, height: size, labels: labels }).forEach(function(label) {
+			genAssert(label.fits, 'подписи ' + label.text + ' некуда встать');
 		});
 
 		let paint1 = function(ct) {
@@ -224,8 +187,8 @@
 			preference: [preferenceVariant, preferenceShape],
 		});
 		NAtask.modifiers.addCanvasIllustration({
-			width: 300,
-			height: 300,
+			width: size,
+			height: size,
 			paint: paint1,
 		});
 	},
