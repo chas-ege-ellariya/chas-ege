@@ -32,9 +32,13 @@
  *    (шаблоны devel) и --grep с --from-prs (шаблоны открытых PR, которых в devel ещё нет);
  *  - собирает базу и каждый открытый PR, слитый с базой (без push и без рабочей
  *    копии), и прогоняет npm test: тестов, прибавка к базе, «Не удалось загрузить», новые файлы тестов,
- *    имена упавших тестов и лог npm test (<кеш>/logs/<дерево>.test.log);
+ *    имена упавших тестов и лог npm test (<кеш>/logs/<дерево>.test.log). PR добавил пакет
+ *    в package.json — его нет в общем node_modules (от devel), и он ставится отдельно
+ *    (<кеш>/modules/…, общий node_modules не меняется); в колонке «тесты» — какие пакеты
+ *    доустановлены или что не доустановились (тогда падения могут быть ложными);
  *  - заводит рабочие копии ../wt-<N> на слиянии PR с базой, build — копия сборки
  *    (grunt в копии не трогает кеш), с --dist — и dist (нужен sh/headless-debug.mjs);
+ *    node_modules — ссылка на общий, а у PR с новыми пакетами — на node_modules его сборки;
  *  - последний раздел — описания PR (поиском GitHub, и у закрытых): утверждения о первых коммитах,
  *    их сверяют с нынешним диффом;
  *  - в «Сборках» — таблица: сборка, дерево git, каталог, рабочая копия и прогоны
@@ -454,7 +458,8 @@ async function main() {
 				say('  ' + nmLink + ' — настоящий каталог, ссылку не ставлю');
 			} else {
 				if (nm) fs.unlinkSync(nmLink);
-				fs.symlinkSync(L.nodeModules(root), nmLink);
+				// PR с новыми пакетами — node_modules сборки (общий и доустановленные), иначе общий
+				fs.symlinkSync(b.modules && fs.existsSync(b.modules) ? b.modules : L.nodeModules(root), nmLink);
 			}
 			// build — копия сборки из кеша, а не ссылка: grunt в рабочей копии (например, после
 			// правки под silentpr) пишет в build/, и через ссылку переписал бы кешированную сборку
@@ -556,6 +561,8 @@ async function main() {
 			}
 			if ((b.tests.failed || b.loadFailures.length) && b.testLog) tests += '; лог: `' + b.testLog + '`';
 		} else if (b) tests = '❌ итог тестов не найден' + (b.testLog ? ', лог: `' + b.testLog + '`' : '');
+		const pk = L.packagesNote(b);
+		if (pk) tests += (tests ? '; ' : '') + pk;
 		const sp = !o.silentpr ? 'не искали' : p.silentprNote ? p.silentprNote : !p.silentpr.length ? '—'
 			: p.silentpr.map((s) => s.fork + ': ' + (s.pending ? 'не принято ' + s.pending +
 				(s.merges ? ' (и слияний с базой ' + s.merges + ')' : '') +

@@ -340,6 +340,100 @@ function readMeta(dir) {
  * Два вызова с одним деревом (два PR, слияния которых с базой совпали) не собирают
  * его дважды в одной рабочей копии: второй ждёт первого и получает тот же результат.
  */
+/**
+ * Пакеты из package.json (dependencies и devDependencies), которых нет в node_modules nm:
+ * так PR, добавивший пакет, видит общий node_modules от devel.
+ * @param {object|null} pkg - содержимое package.json; null — его нет
+ * @param {string} nm - каталог node_modules
+ * @returns {string[]} «имя@версия» по алфавиту
+ */
+function missingPackages(pkg, nm) {
+	if (!pkg) return [];
+	const deps = Object.assign({}, pkg.devDependencies, pkg.dependencies);
+	return Object.keys(deps).sort().filter((name) => !fs.existsSync(path.join(nm, name, 'package.json')))
+		.map((name) => name + '@' + deps[name]);
+}
+
+/** package.json коммита или null (нет файла, не JSON) */
+function packageJsonAt(root, commit) {
+	try {
+		return JSON.parse(git(['show', commit + ':package.json'], root));
+	} catch (e) {
+		return null;
+	}
+}
+
+/**
+ * Каталог node_modules из ссылок: на всё из shared и поверх — на пакеты из extra (их берёт верх).
+ * Пакеты с областью (@scope/имя) сливаются по одному. Ни shared, ни extra не меняются.
+ * @param {string} shared - общий node_modules
+ * @param {string} extra - node_modules с доустановленными пакетами
+ * @param {string} out - создаваемый каталог (не должен существовать)
+ */
+function linkModules(shared, extra, out) {
+	const entries = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n !== '.package-lock.json') : []);
+	fs.mkdirSync(out, { recursive: true });
+	const fromExtra = new Set(entries(extra).filter((n) => n !== '.bin'));
+	for (const name of entries(shared)) {
+		if (name.startsWith('@') && fromExtra.has(name)) continue; // область — ниже, по пакетам
+		if (!fromExtra.has(name)) fs.symlinkSync(path.join(shared, name), path.join(out, name));
+	}
+	for (const name of fromExtra) {
+		if (!name.startsWith('@')) {
+			fs.symlinkSync(path.join(extra, name), path.join(out, name));
+			continue;
+		}
+		const scope = path.join(out, name);
+		fs.mkdirSync(scope);
+		const own = new Set(entries(path.join(extra, name)));
+		for (const sub of entries(path.join(shared, name))) {
+			if (!own.has(sub)) fs.symlinkSync(path.join(shared, name, sub), path.join(scope, sub));
+		}
+		for (const sub of own) fs.symlinkSync(path.join(extra, name, sub), path.join(scope, sub));
+	}
+}
+
+/**
+ * node_modules для коммита, которому не хватает пакетов общего node_modules (missingPackages):
+ * недостающие ставятся в кеш (npm install --prefix, без package.json и lock-файла), а каталог
+ * для рабочей копии — ссылки на общий и на них (linkModules). Общий node_modules не меняется.
+ * Один набор пакетов ставится один раз: cache/modules/<хеш набора>.
+ * @param {string[]} missing - «имя@версия»
+ * @returns {Promise<{dir: string|null, error?: string}>} dir — node_modules для рабочей копии
+ */
+async function modulesWithPackages(root, missing, cache) {
+	const key = require('crypto').createHash('sha1').update(missing.join('\n')).digest('hex').slice(0, 16);
+	const base = path.join(cache, 'modules', key);
+	const dir = path.join(base, 'node_modules');
+	const done = path.join(base, 'done.json');
+	if (fs.existsSync(done)) return { dir };
+	fs.rmSync(base, { recursive: true, force: true });
+	const extra = path.join(base, 'extra');
+	fs.mkdirSync(extra, { recursive: true });
+	const log = path.join(base, 'npm.log');
+	const r = await run('npm', ['install', '--prefix', extra, '--no-save', '--no-package-lock', '--no-audit', '--no-fund']
+		.concat(missing), { cwd: extra, log });
+	if (r.code !== 0) return { dir: null, error: 'npm install ' + missing.join(' ') + ' не удался, лог: ' + log };
+	linkModules(nodeModules(root), path.join(extra, 'node_modules'), dir);
+	fs.writeFileSync(done, JSON.stringify({ packages: missing }, null, '\t'));
+	return { dir };
+}
+
+/**
+ * Пометка о пакетах PR для отчёта (колонка «тесты» review-batch.js): каких пакетов из package.json
+ * не было в общем node_modules и доустановились ли они. Пусто — PR пакетов не добавлял
+ * (или сборка из кеша старше этой пометки).
+ * @param {{packages?: {missing: string[], error: string|null}}} b - сборка (buildCommit)
+ * @returns {string}
+ */
+function packagesNote(b) {
+	const p = b && b.packages;
+	if (!p || !p.missing.length) return '';
+	const list = p.missing.map((x) => '`' + x + '`').join(', ');
+	return p.error ? '❌ пакеты PR не доустановились: ' + list + ' — падения тестов могут быть ложными (' + p.error + ')'
+		: 'пакеты PR доустановлены отдельно: ' + list;
+}
+
 const buildsInFlight = new Map();
 
 function buildCommit(root, commit, opts = {}) {
@@ -361,7 +455,10 @@ async function buildTree(root, commit, tree, { cache, log, dist } = {}) {
 	const meta = readMeta(dir);
 	// distDir в ответе — только если dist в кеше есть (null — сборка без него)
 	const withDist = (o) => Object.assign(o, { distDir: fs.existsSync(distDir) ? distDir : null });
-	if (meta && meta.version === META_VERSION && (!dist || fs.existsSync(distDir))) {
+	// Сборка, сделанная до учёта пакетов PR (в ней нет packages), у PR, которому не хватает пакетов
+	// общего node_modules, — заново: её тесты шли без этих пакетов
+	const packagesKnown = (m) => m.packages || !missingPackages(packageJsonAt(root, commit), nodeModules(root)).length;
+	if (meta && meta.version === META_VERSION && (!dist || fs.existsSync(distDir)) && packagesKnown(meta)) {
 		// Время последнего обращения — по review-meta.json: --prune не трогает сборки,
 		// которыми недавно пользовались (параллельная пачка, идущий consumers-diff.js)
 		touchMeta(dir);
@@ -377,7 +474,16 @@ async function buildTree(root, commit, tree, { cache, log, dist } = {}) {
 	const wt = path.join(cache, 'wt', tree.slice(0, 12));
 	if (fs.existsSync(wt)) git(['worktree', 'remove', '--force', wt], root);
 	git(['worktree', 'add', '--detach', '--force', wt, commit], root);
-	fs.symlinkSync(nm, path.join(wt, 'node_modules'));
+	// PR добавил пакет в package.json — в общем node_modules (от devel) его нет, и тесты падали бы
+	// ложно: недостающие пакеты ставятся отдельно (modulesWithPackages), общий node_modules не меняется
+	const packages = { missing: missingPackages(packageJsonAt(root, commit), nm), error: null };
+	let modules = nm;
+	if (packages.missing.length) {
+		const m = await modulesWithPackages(root, packages.missing, cache);
+		if (m.dir) modules = m.dir;
+		else packages.error = m.error;
+	}
+	fs.symlinkSync(modules, path.join(wt, 'node_modules'));
 	const logFile = log || path.join(cache, 'logs', tree.slice(0, 12) + '.log');
 	const t0 = Date.now();
 	let ok = false;
@@ -409,6 +515,10 @@ async function buildTree(root, commit, tree, { cache, log, dist } = {}) {
 		// Имена упавших тестов (строки «❌ Провален тест: "…"» раннера) и лог целиком
 		failedTests: [...t.out.matchAll(/Провален тест: "([^"\n]*)"/g)].map((m) => m[1]),
 		testLog,
+		// Пакеты из package.json коммита, которых нет в общем node_modules: missing — какие,
+		// error — не доустановились (тесты шли без них); modules — node_modules с ними
+		packages,
+		modules: modules === nm ? null : modules,
 	};
 	// dist — только по просьбе: иначе он уходит вместе с рабочей копией сборки
 	if (dist && fs.existsSync(path.join(wt, 'dist'))) fs.renameSync(path.join(wt, 'dist'), distDir);
@@ -583,3 +693,6 @@ module.exports = {
 	recordConsumersRun, consumersRuns,
 };
 module.exports.enclosingMethod = enclosingMethod;
+module.exports.missingPackages = missingPackages;
+module.exports.linkModules = linkModules;
+module.exports.packagesNote = packagesNote;
