@@ -255,6 +255,14 @@ ct.drawFigure(points2D, dashHiddenEdges(prism.connectionMatrix, faces, visibilit
   заднего ребра относительно переднего. Нужна, чтобы проверить положение подписей
   (`genAssert`), не переписывая формулу проекции в шаблоне; тот же `o` передаётся
   в `drawRectilinearSolid()`. Ср. `parallelepipedVertices()`/`parallelepipedSize()`.
+* `rectilinearSolidFit(solid, {width, height, …})` — как `drawRectilinearSolid()` вписывает
+  рисунок в холст: `toCanvas([x, y, z])` — точка на холсте, `scale`, `center`.
+* У подписи может быть несколько мест: `places: [{from, to, direction}, …]` вместо
+  `from`, `to`, `direction`. Подпись встанет на первое место, где не задевает рёбра
+  (в том числе штриховые) и подписи раньше неё.
+  `rectilinearSolidLabelPositions(solid, {width, height, labels})` скажет, где встанут подписи
+  и нашлось ли место (`fits`): проверьте это через `genAssert` до рисования, с тем же размером
+  холста, а самому перебирать места и пересчитывать масштаб не нужно.
 
 ```js
 // Ступенька: нижний параллелепипед a × d × c, сзади на нём верхний a × (d − s) × (h − c)
@@ -268,6 +276,21 @@ let paint = function (ct) {
 		],
 	});
 };
+```
+
+Подпись, которой может не хватить места, — со списком мест:
+
+```js
+let labels = [
+	{text: h, places: [
+		{from: [a, d, 0], to: [a, d, h], direction: [1, 0]}, // справа, как у ФИПИ
+		{from: [0, 0, 0], to: [0, 0, h], direction: [-1, 0]}, // иначе слева
+	]},
+];
+rectilinearSolidLabelPositions(detail, {width: 300, height: 300, labels: labels}).forEach(function (label) {
+	genAssert(label.fits, 'подписи ' + label.text + ' некуда встать');
+});
+// в paint: ct.drawRectilinearSolid(detail, {labels: labels}); холст — 300 × 300
 ```
 
 ## Векторы на координатной плоскости
